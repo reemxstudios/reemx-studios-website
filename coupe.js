@@ -1,3 +1,4 @@
+import { buildDrive } from "./driving.js";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -243,5 +244,20 @@ export async function create(canvas) {
       mat.emissiveIntensity = on ? (front ? 6 : 3) : 0;
     }
   }
-  return { set, stop, lighting, engine };
+  let drive;
+  return {
+    set,
+    stop,
+    lighting,
+    engine,
+    drive(audio) {
+      stop();
+      drive ??= buildDrive({ renderer, scene, car, lamps });
+      drive.start(audio);
+    },
+    park() {
+      drive.end();
+      first = true;
+    },
+  };
 }

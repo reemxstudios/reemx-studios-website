@@ -38,6 +38,19 @@ export function startMotor() {
   flare(true);
   return {
     rev: () => flare(false),
+    speed(v, gas) {
+      const t = ctx.currentTime;
+      const rpm = 56 + Math.min(145, v * 4 + (gas ? 20 : 0));
+      for (const [p, val] of [
+        [crank.frequency, rpm],
+        [rumble.frequency, rpm / 2],
+        [filter.frequency, 185 + v * 14],
+        [gain.gain, gas ? 0.11 : 0.075],
+      ]) {
+        p.cancelScheduledValues(t);
+        p.setTargetAtTime(val, t, 0.08);
+      }
+    },
     stop() {
       const t = ctx.currentTime,
         v = gain.gain.value;

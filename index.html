@@ -64,6 +64,34 @@
         <div id="ignition" hidden>
           <button id="start" aria-pressed="false">⏻ Start car</button
           ><button id="rev" hidden>Rev ↑</button>
+          <button id="drive">Drive →</button>
+        </div>
+        <div id="ride" hidden>
+          <div id="tools">
+            <button id="park">← Park</button
+            ><button id="resetRide">Reset</button
+            ><button id="toTrack">Track</button
+            ><button id="viewRide">Hood</button>
+          </div>
+          <div id="timing">
+            <strong id="sector"></strong>
+            <div id="best"></div>
+          </div>
+          <div id="speed"><b id="mph">0</b> km/h</div>
+          <div id="pedals">
+            <div>
+              <button data-pedal="left" aria-label="Left">←</button
+              ><button data-pedal="right" aria-label="Right">→</button>
+            </div>
+            <button data-pedal="brake">Brake</button>
+            <div>
+              <button data-pedal="down" aria-label="Brake and reverse">↓</button
+              ><button data-pedal="up" aria-label="Accelerate">↑</button>
+            </div>
+          </div>
+          <div id="hint">
+            WASD or arrows · Hold ↓ to reverse · Space to brake · Esc to park
+          </div>
         </div>
         <div id="progress" role="status">Loading car…</div>
         <div id="copy"></div>

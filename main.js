@@ -1,5 +1,6 @@
 import { startMotor } from "./motor.js";
-let motor;
+let motor,
+  driving = false;
 const canvas = document.querySelector("canvas");
 let homeStarted = false;
 
@@ -14,6 +15,7 @@ const colors = ["#c51623", "#d4d8de", "#2867cc", "#ff970f"];
 const names = ["Crimson", "Silver", "Cobalt", "Amber"];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 function route() {
+  if (driving) park();
   const index = pages.indexOf(location.hash.slice(1));
   const open = index >= 0;
   $("tour").hidden = !open;
@@ -43,7 +45,8 @@ function route() {
         viewer = await create($("car"));
         $("progress").hidden = true;
         $("light").hidden = false;
-        $("ignition").hidden = !window.AudioContext;
+        $("ignition").hidden = false;
+        $("start").hidden = !window.AudioContext;
         update();
       })
       .catch((error) => {
@@ -61,6 +64,7 @@ function route() {
   update();
 }
 function update() {
+  if (driving) return;
   if ($("tour").hidden) return;
   const p = Math.min(
     2,
@@ -190,6 +194,7 @@ function game() {
 }
 let last;
 $("car").onpointerdown = (e) => {
+  if (driving) return;
   last = e.clientX;
   e.target.setPointerCapture(e.pointerId);
 };
@@ -205,6 +210,10 @@ $("turn").onclick = () => {
   update();
 };
 addEventListener("keydown", (e) => {
+  if (driving) {
+    if (e.key === "Escape") park();
+    return;
+  }
   if (e.key === "Escape" && tab >= 0) location.hash = "games";
 });
 addEventListener("scroll", update);
@@ -233,5 +242,26 @@ function switchEngine(on) {
 $("start").onclick = () => switchEngine(!motor);
 $("rev").onclick = () => motor?.rev();
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden && driving) park();
   if (document.hidden && motor) switchEngine(false);
 });
+function park() {
+  if (!driving) return;
+  driving = false;
+  viewer.park();
+  document.documentElement.classList.remove("driving");
+  $("ride").hidden = true;
+  switchEngine(false);
+  $("drive").focus({ preventScroll: true });
+}
+$("park").onclick = park;
+$("drive").onclick = () => {
+  if (driving || !viewer) return;
+  if (!motor && window.AudioContext) switchEngine(true);
+  driving = true;
+  document.documentElement.classList.add("driving");
+  $("ride").hidden = false;
+  viewer.engine(true);
+  viewer.drive(motor);
+  $("park").focus({ preventScroll: true });
+};
