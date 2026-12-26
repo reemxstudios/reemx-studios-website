@@ -520,3 +520,36 @@ input {
     font-size: 12px;
   }
 }
+#ignition {
+  position: absolute;
+  bottom: 15%;
+  left: 68%;
+  transform: translateX(-50%);
+  display: flex;
+  white-space: nowrap;
+  gap: 8px;
+  font-size: 14px;
+}
+#ignition button {
+  background: #0c0d12ee;
+  border: 1px solid #fff8;
+  padding: 12px 18px;
+  border-radius: 28px;
+}
+#ignition #start[aria-pressed="false"] {
+  background: #c20a22;
+  border-color: #ff5266;
+}
+#rev:active {
+  background: #ee1233;
+}
+@media (max-width: 800px) {
+  #ignition {
+    left: 50%;
+    bottom: 57%;
+    font-size: 12px;
+  }
+  #ignition button {
+    padding: 9px 15px;
+  }
+}

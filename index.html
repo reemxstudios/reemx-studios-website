@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ReemX Studios</title>
+    <link rel="icon" href="./logo.webp" />
     <meta
       name="description"
       content="Explore Car Dealer Simulator and meet ReemX Studios, the game studio behind it."
@@ -60,6 +61,10 @@
         ><a class="exit" href="#games">← ReemX Studios</a
         ><button id="turn" class="outline">Rotate ↻</button>
         <button id="light" class="outline" hidden>Daylight</button>
+        <div id="ignition" hidden>
+          <button id="start" aria-pressed="false">⏻ Start car</button
+          ><button id="rev" hidden>Rev ↑</button>
+        </div>
         <div id="progress" role="status">Loading car…</div>
         <div id="copy"></div>
         <div id="bar">

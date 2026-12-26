@@ -26,7 +26,8 @@ export async function create(canvas) {
         "Loading car · " + Math.round((e.loaded / e.total) * 100) + "%";
   });
   const model = asset.scene,
-    paints = [];
+    paints = [],
+    lamps = new Map();
   model.traverse((o) => {
     if (o.isLight || o.isCamera) o.visible = false;
     if (!o.isMesh) return;
@@ -43,7 +44,10 @@ export async function create(canvas) {
     }
     if (m.name === "License" || o.name === "InteriorSteeringEmblem")
       o.visible = false;
-    if (m.name === "Headlight") m.emissiveIntensity = 3;
+    if (m.name === "Headlight" || m.name === "Brakelight") {
+      lamps.set(m, m.name === "Headlight");
+      m.emissiveIntensity = 0;
+    }
   });
   const bounds = new T.Box3().setFromObject(model),
     size = bounds.getSize(new T.Vector3());
@@ -116,8 +120,8 @@ export async function create(canvas) {
   block(scene, accent, 0, 0.16, -4.94, 50, 0.048, 0.05);
   const floor = new Reflector(new T.PlaneGeometry(70, 70), {
     color: 0x353641,
-    textureWidth: 512,
-    textureHeight: 384,
+    textureWidth: canvas.clientWidth < 800 ? 256 : 512,
+    textureHeight: canvas.clientWidth < 800 ? 192 : 384,
     clipBias: 0.001,
   });
   floor.rotation.x = -Math.PI / 2;
@@ -233,5 +237,11 @@ export async function create(canvas) {
     );
     if (!frame) frame = requestAnimationFrame(draw);
   }
-  return { set, stop, lighting };
+  function engine(on) {
+    for (const [mat, front] of lamps) {
+      mat.emissive.set(front ? 0xbbeaff : 0xff0011);
+      mat.emissiveIntensity = on ? (front ? 6 : 3) : 0;
+    }
+  }
+  return { set, stop, lighting, engine };
 }

@@ -1,3 +1,5 @@
+import { startMotor } from "./motor.js";
+let motor;
 const canvas = document.querySelector("canvas");
 let homeStarted = false;
 
@@ -28,6 +30,7 @@ function route() {
       if (context)
         import("./effects.js").then(({ start }) => start(canvas, context));
     }
+    if (motor) switchEngine(false);
     viewer?.stop();
     tab = -1;
     if (location.hash === "#games")
@@ -40,6 +43,7 @@ function route() {
         viewer = await create($("car"));
         $("progress").hidden = true;
         $("light").hidden = false;
+        $("ignition").hidden = !window.AudioContext;
         update();
       })
       .catch((error) => {
@@ -214,3 +218,20 @@ $("light").onclick = () => {
   $("light").textContent = day ? "Neon" : "Daylight";
   update();
 };
+function switchEngine(on) {
+  if (on) motor = startMotor();
+  else {
+    motor?.stop();
+    motor = null;
+  }
+  viewer?.engine(on);
+  $("start").textContent = on ? "⏻ Stop car" : "⏻ Start car";
+  $("start").setAttribute("aria-pressed", String(on));
+  $("rev").hidden = !on;
+  update();
+}
+$("start").onclick = () => switchEngine(!motor);
+$("rev").onclick = () => motor?.rev();
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && motor) switchEngine(false);
+});

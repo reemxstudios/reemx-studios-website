@@ -1,5 +1,5 @@
 Car Concept by Eric Chadwick, model and textures © 2024 Darmstadt Graphics Group GmbH.
 Licensed CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
 https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
-Based on Unity Fan's CC0 concept car. Meshopt compression, display scale, paint, glass, light and plate presentation adapted for this showroom.
+Based on Unity Fan's CC0 concept car. Mesh simplification, WebP textures, Meshopt compression, display scale, paint, glass, light and plate presentation adapted for this showroom.
 Khronos and 3D Commerce marks belong to Khronos Group. No endorsement implied.
