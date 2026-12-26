@@ -50,12 +50,17 @@
         </p>
       </section>
     </main>
-    <footer>© ReemX Studios <a href="#home">Back to top ↑</a></footer>
+    <footer>
+      © ReemX Studios <a href="./model-credit.txt">3D credit</a>
+      <a href="#home">Back to top ↑</a>
+    </footer>
     <div id="tour" hidden>
       <div id="stage">
         <canvas id="car" aria-label="Interactive sports coupe"></canvas
         ><a class="exit" href="#games">← ReemX Studios</a
         ><button id="turn" class="outline">Rotate ↻</button>
+        <button id="light" class="outline" hidden>Daylight</button>
+        <div id="progress" role="status">Loading car…</div>
         <div id="copy"></div>
         <div id="bar">
           <a href="#showroom">01 Showroom</a><a href="#paint">02 Paint</a

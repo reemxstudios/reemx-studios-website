@@ -463,3 +463,60 @@ input {
 #stage.fallback #car {
   pointer-events: none;
 }
+#stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    linear-gradient(90deg, #040509fa, #05050ae6 24%, transparent 51%),
+    linear-gradient(#000a, transparent 24%, transparent 72%, #040409ed);
+}
+#stage > :not(canvas) {
+  z-index: 2;
+}
+#light {
+  position: absolute;
+  right: calc(5% + 120px);
+  top: 4%;
+  font-size: 14px;
+  background: #08090d88;
+}
+#progress {
+  position: absolute;
+  top: 48%;
+  left: 68%;
+  transform: translateX(-50%);
+  font-size: 14px;
+}
+@media (max-width: 800px) {
+  #stage::before {
+    background: linear-gradient(
+      #05060ada,
+      transparent 15%,
+      transparent 34%,
+      #06060bf9 45%,
+      #08080b 100%
+    );
+  }
+  #light,
+  #turn {
+    top: 2%;
+    font-size: 12px;
+    padding: 0.7em 0.9em;
+  }
+  #light {
+    right: calc(5% + 88px);
+  }
+  #progress {
+    left: 50%;
+    top: 24%;
+  }
+  .exit {
+    font-size: 12px;
+  }
+  footer {
+    font-size: 12px;
+  }
+}

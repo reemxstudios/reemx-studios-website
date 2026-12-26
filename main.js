@@ -21,8 +21,12 @@ function route() {
   if (!open) {
     if (!homeStarted) {
       homeStarted = true;
-      const context = canvas.getContext("webgl2", { alpha: true, antialias: true });
-      if (context) import("./effects.js").then(({ start }) => start(canvas, context));
+      const context = canvas.getContext("webgl2", {
+        alpha: true,
+        antialias: true,
+      });
+      if (context)
+        import("./effects.js").then(({ start }) => start(canvas, context));
     }
     viewer?.stop();
     tab = -1;
@@ -32,11 +36,15 @@ function route() {
   }
   if (!loading) {
     loading = import("./coupe.js")
-      .then(({ create }) => {
-        viewer = create($("car"));
+      .then(async ({ create }) => {
+        viewer = await create($("car"));
+        $("progress").hidden = true;
+        $("light").hidden = false;
         update();
       })
-      .catch(() => {
+      .catch((error) => {
+        console.error(error);
+        $("progress").hidden = true;
         $("stage").classList.add("fallback");
         $("turn").hidden = true;
         render();
@@ -199,3 +207,10 @@ addEventListener("scroll", update);
 addEventListener("resize", update);
 addEventListener("hashchange", route);
 route();
+let day = false;
+$("light").onclick = () => {
+  day = !day;
+  viewer.lighting(day);
+  $("light").textContent = day ? "Neon" : "Daylight";
+  update();
+};
