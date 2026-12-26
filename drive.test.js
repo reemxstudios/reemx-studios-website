@@ -40,3 +40,42 @@ console.log("Lap", s.last);
 advance(900, "up");
 assert.equal(s.v, 0);
 assert(s.hit);
+
+// Equal left/right inputs must produce mirrored paths and steering must
+// self-center. Reversing changes yaw direction, steering at rest never does.
+function experiment(direction, v, n = 45) {
+  const sample = {
+    x: -32,
+    z: 0,
+    yaw: 0,
+    v,
+    spin: 0,
+    steer: 0,
+    hit: 0,
+    gate: 0,
+  };
+  for (let i = 0; i < n; i++) step(sample, new Set([direction]), 1 / 90);
+  return sample;
+}
+const left = experiment("left", 10);
+const right = experiment("right", 10);
+assert(left.z < 0 && right.z > 0);
+assert(Math.abs(left.z + right.z) < 1e-6);
+assert.equal(experiment("left", 0).yaw, 0);
+assert(experiment("left", -5).yaw < 0);
+assert(Math.abs(experiment("left", 24).steer) < Math.abs(left.steer));
+for (let i = 0; i < 100; i++) step(left, new Set(), 1 / 90);
+assert(Math.abs(left.steer) < 0.001);
+const impact = {
+  x: 0,
+  z: 6.78,
+  v: 6,
+  steer: 0,
+  spin: 0,
+  yaw: -Math.PI / 2,
+  gate: 1,
+  time: 1,
+};
+step(impact, new Set(), 1 / 90);
+assert.equal(impact.v, 0);
+assert(impact.time > 1);

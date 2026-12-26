@@ -1,37 +1,58 @@
+import { cockpit } from "./cockpit.js";
 import * as T from "three";
 const $ = (id) => document.getElementById(id);
 const clamp = T.MathUtils.clamp;
 // Two 120 m straights joined by 34 m radius hairpins.
 const radiusAt = (x, z) => Math.hypot(x - clamp(x, -60, 60), z + 34);
+// Bicycle model in metres. Limit lateral acceleration and ease steering back to center.
+const axleSpacing = 2.99;
 export function step(s, keys, dt) {
   const gas = keys.has("up"),
     reverse = keys.has("down"),
     stop = keys.has("brake");
-  const indoor = s.x > -50 && s.x < -10 && Math.abs(s.z) < 16;
+  const speed = Math.abs(s.v),
+    pedal = Number(gas) - Number(reverse);
   const desired = Number(keys.has("left")) - Number(keys.has("right"));
-  s.steer = T.MathUtils.damp(s.steer, desired, 10, dt);
-  const pedal = Number(gas) - Number(reverse);
-  const braking = stop || pedal * s.v < 0;
-  const max = indoor && Math.abs(s.z) > 6 ? 8 : 34;
-  if (braking || !pedal || s.v > max) {
-    s.v =
-      Math.sign(s.v) *
-      Math.max(0, Math.abs(s.v) - dt * (braking ? 16 : s.v > max ? 10 : 2.6));
-  } else s.v = clamp(s.v + pedal * dt * (gas ? 8 : 5), -7, max);
-  const speed = Math.abs(s.v);
+  const maxSteer = Math.atan((axleSpacing * 10.6) / (speed * speed + 45));
+  const command = desired * maxSteer;
+  const rate =
+    desired === 0 ? 8 : Math.sign(command) !== Math.sign(s.steer) ? 7 : 4.6;
+  s.steer = T.MathUtils.damp(s.steer, command, rate, dt);
+  if (Math.abs(s.steer) < 0.0001) s.steer = 0;
+  const braking = stop || (gas && reverse) || pedal * s.v < 0;
+  const drag = 0.52 + 0.0038 * speed * speed;
+  const drive = gas ? 7.1 / (1 + 0.016 * speed) : 4.3;
+  if (braking || !pedal) {
+    s.v = Math.sign(s.v) * Math.max(0, speed - dt * (braking ? 10.8 : drag));
+  } else s.v = clamp(s.v + pedal * dt * (drive - drag), -7, 34);
   const distance = s.v * dt;
-  const yaw =
-    s.yaw +
-    distance *
-      s.steer *
-      Math.min(0.225, 2.4 / (speed + 2), 14 / (speed * speed + 1));
-  const x = s.x + Math.cos(yaw) * distance,
-    z = s.z - Math.sin(yaw) * distance;
-  const r = radiusAt(x, z);
-  const room = x >= -48 && x <= -12 && Math.abs(z) < 14;
-  if (!room && Math.abs(r - 34) > 6.3) {
-    s.v = 0;
+  const curvature = Math.tan(s.steer) / axleSpacing;
+  const beta = Math.atan(1.49 * curvature);
+  const yawRate = clamp(
+    s.v * curvature * Math.cos(beta),
+    -11 / (speed + 0.1),
+    11 / (speed + 0.1),
+  );
+  s.rate = T.MathUtils.damp(s.rate || 0, yawRate, 12, dt);
+  if (Math.abs(s.v) < 0.05) s.rate = 0;
+  const yaw = s.yaw + s.rate * dt;
+  const heading = (yaw + s.yaw) / 2 + beta;
+  const x = s.x + Math.cos(heading) * distance,
+    z = s.z - Math.sin(heading) * distance;
+  // Check both ends of the car so the nose cannot turn through barriers.
+  function clear(offset) {
+    const px = x + offset * Math.cos(yaw),
+      pz = z - offset * Math.sin(yaw);
+    return (
+      (px >= -48.7 && px <= -11.3 && Math.abs(pz) < 14.3) ||
+      Math.abs(radiusAt(px, pz) - 34) < 6.8
+    );
+  }
+  if (!clear(-1.19) || !clear(0) || !clear(1.19)) {
+    s.v = s.rate = 0;
     s.hit = 1;
+    s.braking = true;
+    if (s.gate) s.time += dt;
     return;
   }
   s.hit = Math.max(0, s.hit - dt);
@@ -48,7 +69,7 @@ export function step(s, keys, dt) {
   if (s.gate === 2 && z < -60 && s.x >= 0 && x < 0) s.gate = 3;
   if (s.gate === 3 && x < -60 && s.z <= -34 && z > -34) s.gate = 4;
   if (s.gate) s.time += dt;
-  Object.assign(s, { x, z, yaw, spin: s.spin + distance / 0.36, braking });
+  Object.assign(s, { x, z, yaw, spin: s.spin + distance / 0.41, braking });
 }
 export function buildDrive({ renderer, scene, car, lamps }) {
   const world = new T.Scene(),
@@ -272,11 +293,27 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     wheels.push({
       o,
       base,
+      aligned: base.clone(),
       up: new T.Vector3(0, 1, 0).applyQuaternion(inv),
       axle: new T.Vector3(0, 0, 1).applyQuaternion(inv),
       front: o.name.includes("Front"),
+      side: o.name.endsWith("L") ? -1 : 1,
     });
   });
+  // The concept mesh is posed with a 30° steering lock. Align each front
+  // axle to its rear counterpart in car space before applying road steer.
+  for (const wheel of wheels) {
+    if (!wheel.front) continue;
+    const axis = new T.Vector3(1, 0, 0).applyQuaternion(wheel.base);
+    const angle = Math.atan2(
+      new T.Vector3().crossVectors(axis, wheel.axle).dot(wheel.up),
+      axis.dot(wheel.axle),
+    );
+    if (Math.abs(Math.abs(angle) - Math.PI / 6) < 0.01)
+      wheel.aligned.premultiply(
+        new T.Quaternion().setFromAxisAngle(wheel.up, angle),
+      );
+  }
   const keys = new Set(),
     buttons = document.querySelectorAll("[data-pedal]");
   let s,
@@ -299,6 +336,10 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     Space: "brake",
   };
   function key(e) {
+    if (e.type === "keydown" && !e.repeat) {
+      if (e.code === "KeyC") switchView();
+      if (e.code === "KeyR") center();
+    }
     if (!map[e.code]) return;
     e.preventDefault();
     if (e.type === "keydown") keys.add(map[e.code]);
@@ -328,16 +369,65 @@ export function buildDrive({ renderer, scene, car, lamps }) {
       time: 0,
       gate: 0,
       laps: 0,
-      best: Infinity,
+      best: s?.best ?? Infinity,
     };
+    center();
   }
   $("resetRide").onclick = () => reset();
   $("toTrack").onclick = () => reset(true);
-  $("viewRide").onclick = () => {
-    view = 1 - view;
-    cam.near = view ? 0.08 : 5.3;
-    cam.updateProjectionMatrix();
-    $("viewRide").textContent = view ? "Chase" : "Hood";
+  const cabin = cockpit(renderer, world);
+  const ride = $("ride");
+  let orbit = 0,
+    pitch = 0.34,
+    zoom = 7.6,
+    follow = 0,
+    lag = 0,
+    drag = null,
+    release = 0,
+    dirty = true;
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  function center() {
+    orbit = 0;
+    pitch = 0.34;
+    zoom = 7.6;
+    follow = s.yaw;
+    lag = 0;
+    drag = null;
+    release = 0;
+    dirty = true;
+  }
+  function switchView() {
+    view = (view + 1) % 3;
+    $("viewRide").textContent = ["Cockpit", "Hood", "Chase"][view];
+    ride.dataset.view = ["chase", "cockpit", "hood"][view];
+    center();
+  }
+  $("viewRide").onclick = switchView;
+  ride.onpointerdown = (e) => {
+    if (view || drag || e.target.closest("button") || e.button !== 0) return;
+    ride.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  ride.onpointermove = (e) => {
+    if (drag?.id !== e.pointerId) return;
+    orbit += (e.clientX - drag.x) * 0.009;
+    pitch = clamp(pitch + (e.clientY - drag.y) * 0.005, 0.09, 1.18);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+  };
+  ride.onlostpointercapture = (e) => {
+    if (drag?.id !== e.pointerId) return;
+    drag = null;
+    release = performance.now() + 1200;
+    orbit = Math.atan2(Math.sin(orbit), Math.cos(orbit));
+  };
+  ride.onwheel = (e) => {
+    if (view) return;
+    e.preventDefault();
+    zoom = clamp(zoom + e.deltaY * 0.005, 5.3, 12);
+  };
+  ride.ondblclick = (e) => {
+    if (!e.target.closest("button")) center();
   };
   const spin = new T.Quaternion();
   function tick(now) {
@@ -356,12 +446,43 @@ export function buildDrive({ renderer, scene, car, lamps }) {
       dt -= stepTime;
     }
     car.position.set(s.x, 0, s.z);
+    car.rotation.order = "YXZ";
     car.rotation.y = s.yaw;
+    const lean = motion.matches
+      ? 0
+      : clamp(s.rate * s.v * 0.0023, -0.026, 0.026);
+    const dive = motion.matches
+      ? 0
+      : s.braking
+        ? -0.013 * Math.sign(s.v)
+        : keys.has("up")
+          ? 0.006
+          : 0;
+    car.rotation.x = T.MathUtils.damp(
+      car.rotation.x,
+      lean,
+      7,
+      Math.min(0.2, elapsed),
+    );
+    car.rotation.z = T.MathUtils.damp(
+      car.rotation.z,
+      dive,
+      7,
+      Math.min(0.2, elapsed),
+    );
     for (const w of wheels)
       w.o.quaternion
-        .setFromAxisAngle(w.up, w.front ? s.steer * 0.37 : 0)
+        .setFromAxisAngle(
+          w.up,
+          w.front
+            ? Math.atan2(
+                axleSpacing * Math.tan(s.steer),
+                axleSpacing + w.side * 1.04 * Math.tan(s.steer),
+              )
+            : 0,
+        )
         .multiply(spin.setFromAxisAngle(w.axle, -s.spin))
-        .multiply(w.base);
+        .multiply(w.aligned);
     for (const [m, front] of lamps)
       if (!front)
         drivingMaterials.get(m).emissiveIntensity = s.braking ? 12 : 2;
@@ -369,21 +490,61 @@ export function buildDrive({ renderer, scene, car, lamps }) {
       dz = -Math.sin(s.yaw);
     const w = renderer.domElement.clientWidth,
       h = renderer.domElement.clientHeight;
+    const aspect = w / h;
     if (
-      cam.aspect !== w / h ||
       renderer.domElement.width !== Math.floor(w * quality) ||
       renderer.domElement.height !== Math.floor(h * quality)
     ) {
       renderer.setSize(w, h, false);
-      cam.aspect = w / h;
-      cam.fov = w < h ? 76 : 58;
-      cam.updateProjectionMatrix();
     }
-    const behind = view ? -1.05 : cam.aspect < 0.8 ? 8.4 : 7.6;
-    cam.position.set(s.x - dx * behind, view ? 1.39 : 3.25, s.z - dz * behind);
-    cam.lookAt(s.x + dx * 6, view ? 1.08 : 0.38, s.z + dz * 6);
+    const delta = Math.min(elapsed, 0.2);
+    // Let the chassis turn into the corner before the camera catches up.
+    follow = T.MathUtils.damp(follow, s.yaw, motion.matches ? 18 : 6.2, delta);
+    lag = T.MathUtils.damp(lag, Math.abs(s.v) / 34, 3, delta);
+    if (!drag && now > release && Math.abs(s.v) > 1) {
+      orbit = T.MathUtils.damp(orbit, 0, 3.2, delta);
+      pitch = T.MathUtils.damp(pitch, 0.34, 3.2, delta);
+    }
+    cam.aspect = aspect;
+    cam.fov =
+      view === 1
+        ? aspect < 0.8
+          ? 82
+          : 66
+        : view === 2
+          ? 68
+          : (aspect < 0.8 ? 75 : 57) + lag * 5;
+    if (view === 0) {
+      const a = follow + orbit,
+        distance = zoom + lag * 0.85 + (aspect < 0.8 ? 0.9 : 0);
+      const back = distance * Math.cos(pitch);
+      cam.position.set(
+        s.x - back * Math.cos(a),
+        0.75 + distance * Math.sin(pitch),
+        s.z + back * Math.sin(a),
+      );
+      const lead = (1.45 + lag) * Math.max(0, Math.cos(orbit));
+      cam.lookAt(s.x + dx * lead, 0.74, s.z + dz * lead);
+      cam.near = Math.max(0.2, distance - 2.9);
+    } else {
+      cam.near = 0.045;
+      const offset = view === 1 ? 0.18 : 1.32;
+      cam.position.set(
+        s.x + dx * offset,
+        view === 1 ? 1.17 : 1.29,
+        s.z + dz * offset,
+      );
+      const look = s.yaw + (view === 1 ? s.rate * 0.055 : 0);
+      cam.lookAt(
+        s.x + 10 * Math.cos(look),
+        view === 1 ? 0.32 : 0.65,
+        s.z - 10 * Math.sin(look),
+      );
+    }
+    cam.updateProjectionMatrix();
+    car.visible = view !== 1;
     sky.position.copy(cam.position);
-    motor?.speed(Math.abs(s.v), keys.has("up"));
+    motor?.speed(Math.abs(s.v), keys.has("up") || keys.has("down"));
     $("mph").textContent =
       (s.v < 0 ? "R " : "") + Math.round(Math.abs(s.v) * 3.6);
     $("sector").textContent = s.hit
@@ -407,22 +568,34 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     const stamp = [
       s.x,
       s.z,
+      car.rotation.x.toFixed(4),
+      car.rotation.z.toFixed(4),
       s.steer.toFixed(3),
+      orbit.toFixed(4),
+      pitch.toFixed(4),
+      zoom,
+      follow.toFixed(4),
+      lag.toFixed(3),
+      s.v.toFixed(2),
+      s.yaw,
       s.braking,
       view,
       w,
       h,
       quality,
     ].join("/");
-    if (stamp !== previous) {
+    if (dirty || stamp !== previous) {
       renderer.render(world, cam);
+      if (view === 1) cabin(s, aspect, now, dirty || s.v === 0);
+      dirty = false;
       previous = stamp;
     }
     frame = requestAnimationFrame(tick);
   }
   function clear() {
     keys.clear();
-    s.v = 0;
+    s.v = s.rate = 0;
+    drag = null;
   }
   function start(audio) {
     car.traverse((o) => {
@@ -434,6 +607,9 @@ export function buildDrive({ renderer, scene, car, lamps }) {
       alt.emissiveIntensity = o.material.emissiveIntensity;
       o.material = alt;
     });
+    view = 0;
+    ride.dataset.view = "chase";
+    $("viewRide").textContent = "Cockpit";
     motor = audio;
     reset();
     previous = null;
@@ -452,6 +628,8 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     removeEventListener("blur", clear);
     for (const [o, m] of originals) o.material = m;
     originals.clear();
+    car.rotation.set(0, 0, 0, "XYZ");
+    car.visible = true;
     scene.add(car);
     car.position.set(0, 0, 0);
     for (const w of wheels) w.o.quaternion.copy(w.base);

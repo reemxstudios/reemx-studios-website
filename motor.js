@@ -40,7 +40,10 @@ export function startMotor() {
     rev: () => flare(false),
     speed(v, gas) {
       const t = ctx.currentTime;
-      const rpm = 56 + Math.min(145, v * 4 + (gas ? 20 : 0));
+      const gear = Math.min(5, Math.floor((v * 3.6) / 23));
+      const rpm =
+        56 +
+        Math.min(145, v * [16, 9, 6.2, 4.8, 3.9, 3.2][gear] + (gas ? 20 : 0));
       for (const [p, val] of [
         [crank.frequency, rpm],
         [rumble.frequency, rpm / 2],

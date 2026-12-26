@@ -50,7 +50,7 @@ export async function create(canvas) {
       m.emissiveIntensity = 0;
     }
   });
-  const bounds = new T.Box3().setFromObject(model),
+  const bounds = new T.Box3().setFromObject(model, true),
     size = bounds.getSize(new T.Vector3());
   if (!Number.isFinite(size.length()) || !size.length())
     throw Error("Empty model");
