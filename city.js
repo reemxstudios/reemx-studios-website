@@ -26,6 +26,11 @@ export function trafficFleet() {
           const along = wrap(i * 147 + lane * 37 + dir * 53 + axis * 28);
           const across = lane * block + dir * 3.1;
           cars.push({
+            id: cars.length,
+            passed: 0,
+            turns: 0,
+            kind: cars.length % 4,
+            yaw: axis ? (dir * Math.PI) / 2 : dir === 1 ? 0 : Math.PI,
             axis,
             dir,
             lane,
@@ -43,36 +48,198 @@ export function trafficFleet() {
 export function green(time, axis) {
   return (time + axis * 9) % 18 < 6.6;
 }
+// A circular arc joins the incoming and outgoing lane tangents.
+function beginTurn(t, side, crossing) {
+  const yaw = t.yaw,
+    radius = 12 - side * 3.1;
+  const x = t.x + (crossing - 12) * Math.cos(yaw),
+    z = t.z - (crossing - 12) * Math.sin(yaw);
+  t.turn = {
+    side,
+    radius,
+    yaw,
+    angle: 0,
+    cx: x + side * radius * Math.sin(yaw),
+    cz: z + side * radius * Math.cos(yaw),
+  };
+}
 export function moveTraffic(cars, s, time, dt) {
   for (const t of cars) {
-    const { axis, dir, along, across } = t;
-    const d = axis ? -dir : dir;
+    const { axis, dir, along } = t,
+      d = axis ? -dir : dir;
     let gap = Infinity;
     const crossing = -wrap(along, block) * d;
-    if (!green(time, axis) && crossing > 15 && crossing < 42)
-      gap = crossing - 15;
+    if (!t.turn && !green(time, axis) && crossing >= 14.99 && crossing < 42)
+      gap = Math.max(0, crossing - 15);
+    const fx = Math.cos(t.yaw),
+      fz = -Math.sin(t.yaw);
     function avoid(o) {
-      const sideways = wrap((axis ? o.x : o.z) - across);
-      const ahead = wrap((axis ? o.z : o.x) - along) * d;
-      if (ahead > 0 && Math.abs(sideways) < (o === s ? 3.3 : 2.5))
-        gap = Math.min(gap, Math.max(0, ahead - 5.6));
+      const dx = wrap(o.x - t.x),
+        dz = wrap(o.z - t.z);
+      const ahead = dx * fx + dz * fz,
+        sideways = dz * fx - dx * fz;
+      if (ahead > 0 && Math.abs(sideways) < (o === s ? 3.2 : 2.1))
+        gap = Math.min(gap, Math.max(0, ahead - 5.35));
     }
     avoid(s);
-    for (const other of cars)
+    for (const other of cars) {
       if (
-        other !== t &&
-        other.axis === axis &&
-        other.lane === t.lane &&
-        other.dir === dir
+        other === t ||
+        Math.abs(wrap(other.x - t.x)) > 24 ||
+        Math.abs(wrap(other.z - t.z)) > 24
+      )
+        continue;
+      if (
+        (other.axis === axis && other.dir === dir) ||
+        t.turn ||
+        other.turn ||
+        other.id < t.id
       )
         avoid(other);
-    const target = Math.min(t.cruise, Math.sqrt(9 * gap));
+    }
+    const next = [0, 1, 0, -1, 1, 0][(t.id + t.passed) % 6];
+    const target = Math.min(
+      t.cruise,
+      Math.sqrt(9 * gap),
+      t.turn || (next && crossing > 0 && crossing < 22) ? 7 : Infinity,
+    );
     t.v = T.MathUtils.clamp(target, t.v - 7 * dt, t.v + 2.5 * dt);
-    t.along = wrap(along + d * Math.min(t.v * dt, gap));
-    if (axis) t.z = t.along;
-    else t.x = t.along;
+    let travel = Math.min(t.v * dt, gap);
+    if (!t.turn && crossing > 12 && crossing - travel <= 12) {
+      t.passed++;
+      if (next) {
+        beginTurn(t, next, crossing);
+        travel -= crossing - 12;
+      }
+    }
+    if (t.turn) {
+      const a = t.turn;
+      a.angle = Math.min(Math.PI / 2, a.angle + travel / a.radius);
+      t.yaw = a.yaw - a.side * a.angle;
+      t.x = wrap(a.cx - a.side * a.radius * Math.sin(t.yaw));
+      t.z = wrap(a.cz - a.side * a.radius * Math.cos(t.yaw));
+      if (a.angle === Math.PI / 2) {
+        t.axis = 1 - axis;
+        t.dir = Math.sign(t.axis ? Math.sin(t.yaw) : Math.cos(t.yaw));
+        t.lane = Math.round((t.axis ? t.x : t.z) / block);
+        t.across = wrap(t.lane * block + t.dir * 3.1);
+        t.along = t.axis ? t.z : t.x;
+        t.turn = null;
+        t.turns++;
+      }
+    } else {
+      t.along = wrap(along + d * travel);
+      t.x = axis ? t.across : t.along;
+      t.z = axis ? t.along : t.across;
+    }
   }
 }
+export const dealers = [
+  { x: -42, z: 42, name: "ReemX Motors", short: "RX", radius: 15 },
+  { x: 42, z: 8, name: "Harbor Auto", short: "Harbor", radius: 11 },
+  { x: 126, z: 8, name: "Eastside Cars", short: "East", radius: 11 },
+];
+function signs(world) {
+  const sites = dealers.map((d, i) => {
+    const c = document.createElement("canvas");
+    c.width = 768;
+    c.height = 120;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#161927";
+    ctx.fillRect(0, 0, 768, 120);
+    ctx.fillStyle = "#ffcf55";
+    ctx.fillRect(0, 113, 768, 7);
+    ctx.font = "bold 68px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(d.name.toUpperCase(), 384, 83);
+    const map = new T.CanvasTexture(c);
+    map.colorSpace = T.SRGBColorSpace;
+    const sign = new T.Mesh(
+      new T.PlaneGeometry(12, 1.875),
+      new T.MeshBasicMaterial({ map }),
+    );
+    sign.rotation.y = i ? Math.PI : -Math.PI / 2;
+    const ring = new T.Mesh(
+      new T.RingGeometry(3.6, 3.76, 64),
+      new T.MeshBasicMaterial({ color: 0xffc73c }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    const beacon = new T.Mesh(new T.OctahedronGeometry(0.66), ring.material);
+    world.add(sign, ring, beacon);
+    return { sign, beacon, ring, d, i };
+  });
+  return (s, time) => {
+    for (const { sign, beacon, ring, d, i } of sites) {
+      const x = s.x + wrap(d.x - s.x),
+        z = s.z + wrap(d.z - s.z);
+      sign.position.set(x + (i ? 0 : 26), i ? 4.9 : 5.7, z + (i ? 7 : 0));
+      ring.position.set(x, 0.018, z);
+      beacon.position.set(x, i ? 2.9 + 0.19 * Math.sin(time * 2) : 4, z);
+      beacon.rotation.y = time;
+    }
+  };
+}
+function walkers(world) {
+  const mesh = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshLambertMaterial(),
+    2200,
+  );
+  mesh.frustumCulled = false;
+  world.add(mesh);
+  const dummy = new T.Object3D(),
+    color = new T.Color();
+  const people = [];
+  for (let i = -3; i <= 3; i++)
+    for (let j = -3; j <= 3; j++) {
+      if (i === -1 && j === 0) continue;
+      for (let n = 0; n < 8; n++)
+        people.push({
+          x: i * 84 + 42,
+          z: j * 84 + 42,
+          offset: (n * 29 + i * 17 + j * 31 + 500) % 224,
+          speed: (n % 2 ? 1 : -1) * (1.05 + (n % 3) * 0.24),
+          shirt: [0xf07a56, 0x5387d8, 0xd8aa57, 0xd8e6eb, 0x558762][n % 5],
+          skin: [0xeab58b, 0x965640, 0xcb8964][n % 3],
+        });
+    }
+  return (s, time) => {
+    let k = 0;
+    for (const p of people) {
+      const dist = (p.offset + ((p.speed * time) % 224) + 224) % 224,
+        side = Math.floor(dist / 56),
+        u = (dist % 56) - 28;
+      const dx = wrap(p.x - s.x + [u, 28, -u, -28][side]),
+        dz = wrap(p.z - s.z + [-28, u, 28, -u][side]);
+      if (dx * dx + dz * dz > 88 * 88) continue;
+      const a = (-side * Math.PI) / 2 + (p.speed < 0 ? Math.PI : 0),
+        swing = Math.sin(dist * 5) * 0.49;
+      function piece(y, z, sx, sy, sz, tint, rot = 0) {
+        dummy.position.set(
+          s.x + dx + Math.sin(a) * z - (Math.cos(a) * Math.sin(rot) * sy) / 2,
+          0.15 + y,
+          s.z + dz + Math.cos(a) * z + (Math.sin(a) * Math.sin(rot) * sy) / 2,
+        );
+        dummy.rotation.set(0, a, rot, "YXZ");
+        dummy.scale.set(sx, sy, sz);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(k, dummy.matrix);
+        mesh.setColorAt(k++, color.set(tint));
+      }
+      piece(1.11, 0, 0.29, 0.63, 0.39, p.shirt);
+      piece(1.59, 0, 0.245, 0.29, 0.24, p.skin);
+      piece(1.73, 0, 0.26, 0.095, 0.265, 0x342423);
+      for (const sign of [-1, 1]) {
+        piece(0.41, sign * 0.108, 0.16, 0.8, 0.16, 0x21263c, swing * sign);
+        piece(1.085, sign * 0.255, 0.13, 0.61, 0.13, p.shirt, -swing * sign);
+      }
+    }
+    mesh.count = k;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  };
+}
+
 function facade(seed) {
   const c = document.createElement("canvas");
   c.width = c.height = 512;
@@ -99,9 +266,16 @@ function facade(seed) {
     }
   const map = new T.CanvasTexture(c);
   map.colorSpace = T.SRGBColorSpace;
-  return new T.MeshLambertMaterial({ map });
+  return new T.MeshLambertMaterial({
+    map,
+    emissiveMap: map,
+    emissive: 0xffce8a,
+    emissiveIntensity: 0,
+  });
 }
 export function buildCity(world) {
+  const people = walkers(world),
+    lots = signs(world);
   const parts = new Map(),
     dummy = new T.Object3D(),
     cube = new T.BoxGeometry();
@@ -209,12 +383,12 @@ export function buildCity(world) {
             box(0x997359, px + a * 12.04, 1.8, pz, 0.06, 2.8, 13);
           }
           for (const offset of park ? [8, 18, 27.5] : [27.5]) {
-            const tx = X + a * offset,
+            const tx = X + a * (offset === 27.5 ? 25.7 : offset),
               tz = Z + b * (park ? offset - 3 : 18);
             box(0x594336, tx, 2, tz, 0.38, 4, 0.38);
             box(0x32694c, tx, 4.9, tz, 2.45, 2.96, 2.35);
-            box(0x497954, X + a * 18, 4.7, Z + b * 27.5, 2.2, 2.7, 2.2);
-            box(0x594336, X + a * 18, 2, Z + b * 27.5, 0.38, 4, 0.38);
+            box(0x497954, X + a * 18, 4.7, Z + b * 25.7, 2.2, 2.7, 2.2);
+            box(0x594336, X + a * 18, 2, Z + b * 25.7, 0.38, 4, 0.38);
           }
         }
     }
@@ -277,6 +451,17 @@ export function buildCity(world) {
     [0.04, 0.18, 0.49],
     2,
   );
+  const roof = part(
+    new T.MeshPhongMaterial(),
+    [-0.18, 1.56, 0],
+    [2.55, 0.09, 1.69],
+  );
+  const pillar = part(trim, [0.15, 1.26, 0.84], [0.1, 0.6, 0.05], 2);
+  const cargo = part(
+    new T.MeshLambertMaterial({ color: 0xb4bec9 }),
+    [-0.96, 1.6, 0],
+    [2.45, 1.48, 1.91],
+  );
   const wheels = part(
     new T.MeshLambertMaterial({ color: 0x131417 }),
     [1.4, 0.37, 0.92],
@@ -285,7 +470,10 @@ export function buildCity(world) {
   );
   wheels.geometry = new T.CylinderGeometry(1, 1, 1, 12).rotateX(Math.PI / 2);
   let cell = "";
-  function draw(s, time) {
+  function draw(s, time, day) {
+    people(s, time);
+    lots(s, time);
+    for (const m of fronts) m.emissiveIntensity = 0.72 * (1 - day);
     asphalt.position.set(
       Math.round(s.x / 8) * 8,
       -0.035,
@@ -317,17 +505,39 @@ export function buildCity(world) {
           dz = wrap(t.z - s.z);
         if (dx * dx + dz * dz > 145 * 145) continue;
         for (let l = 0; l < count; l++) {
-          const u = offset[0] * (l > 1 ? -1 : 1) * t.dir,
-            v = offset[2] * (l % 2 ? -1 : 1) * t.dir;
+          // Sedan, high-roof SUV, short hatchback and delivery van.
+          const kind = t.kind;
+          if (obj === cargo && kind !== 3) continue;
+          const length = [1, 1.04, 0.83, 1.07][kind];
+          const tall = [0, 0.36, 0.14, 0.46][kind];
+          let u = offset[0] * (l > 1 ? -1 : 1) * length,
+            v = offset[2] * (l % 2 ? -1 : 1),
+            y = offset[1];
+          dummy.scale.set(size[0] * length, size[1], size[2]);
+          if (obj.material === trim || obj === roof) {
+            if (obj !== roof) {
+              dummy.scale.y += tall;
+              y += tall / 2;
+            } else y += tall;
+            if (kind === 3) {
+              u = 1.03;
+              dummy.scale.x = 1.28;
+            } else if (kind === 1 || kind === 2) {
+              u -= 0.32;
+              dummy.scale.x += 0.64;
+            }
+          }
+          if (obj === wheels) dummy.scale.x = 0.36;
+          const co = Math.cos(t.yaw),
+            si = Math.sin(t.yaw);
           dummy.position.set(
-            s.x + dx + (t.axis ? v : u),
-            offset[1],
-            s.z + dz + (t.axis ? -u : v),
+            s.x + dx + co * u + si * v,
+            y,
+            s.z + dz - si * u + co * v,
           );
-          dummy.scale.set(...size);
-          dummy.rotation.y = t.axis ? Math.PI / 2 : 0;
+          dummy.rotation.y = t.yaw;
           dummy.updateMatrix();
-          if (obj === body) obj.setColorAt(k, t.color);
+          if (obj === body || obj === roof) obj.setColorAt(k, t.color);
           obj.setMatrixAt(k++, dummy.matrix);
         }
       }
@@ -363,6 +573,12 @@ export function radar(canvas, s, cars) {
     54 * k,
     38 * k,
   );
+  ctx.fillStyle = "#ffcd42";
+  for (const d of dealers) {
+    const x = wrap(d.x - s.x) * k,
+      z = wrap(d.z - s.z) * k;
+    ctx.fillRect(x - 8, z - 8, 16, 16);
+  }
   ctx.fillStyle = "#fff";
   for (const t of cars) {
     const x = wrap(t.x - s.x) * k,

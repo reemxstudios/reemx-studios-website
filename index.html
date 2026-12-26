@@ -64,7 +64,7 @@
         <div id="ignition" hidden>
           <button id="start" aria-pressed="false">⏻ Start car</button
           ><button id="rev" hidden>Rev ↑</button>
-          <button id="drive">Drive →</button>
+          <button id="drive">Drive &amp; trade →</button>
         </div>
         <div id="ride" hidden>
           <div id="tools">
@@ -80,6 +80,17 @@
             height="240"
             aria-label="Nearby streets and traffic"
           ></canvas>
+          <div id="business">
+            <button id="trade">Dealers</button
+            ><button id="timeOfDay" title="Switch between day and night">
+              15:00
+            </button>
+            <div id="wallet"></div>
+            <div><b id="direction">↑</b> <span id="destination"></span></div>
+          </div>
+          <dialog id="trading" aria-label="City dealerships">
+            <div id="offers"></div>
+          </dialog>
           <div id="timing">
             <strong id="sector"></strong>
             <div id="best"></div>

@@ -81,8 +81,29 @@ for (let i = 0; i < 900; i++) moveTraffic(cars, player, i / 30, 1 / 30);
 assert(cars.every((t, i) => road(t.x, t.z) && t.along !== start[i]));
 assert.equal(wrap(30 + period), 30);
 console.log("City driving tests passed");
-const stopped = {x:25,z:3.1,v:8,steer:0,spin:0,yaw:0,hit:0}
-step(stopped,new Set(['up']),1/90,[{x:29.51,z:3.1,axis:0}])
-assert.equal(stopped.v,0)
-step(stopped,new Set(['down']),1/90,[{x:29.51,z:3.1,axis:0}])
-assert(stopped.v<0)
+const stopped = { x: 25, z: 3.1, v: 8, steer: 0, spin: 0, yaw: 0, hit: 0 };
+step(stopped, new Set(["up"]), 1 / 90, [{ x: 29.51, z: 3.1, axis: 0 }]);
+assert.equal(stopped.v, 0);
+step(stopped, new Set(["down"]), 1 / 90, [{ x: 29.51, z: 3.1, axis: 0 }]);
+assert(stopped.v < 0);
+import { trade, fresh, profit } from "./market.js";
+const playerShop = fresh();
+assert.equal(trade(playerShop, -1, 0), false);
+assert(trade(playerShop, 0, 0));
+assert.equal(profit(playerShop), 0);
+assert.equal(trade(playerShop, 1, 1), false);
+assert(trade(playerShop, 1, 0));
+assert.equal(profit(playerShop), 1700);
+assert(trade(playerShop, 1, 1));
+assert(trade(playerShop, 0, 1));
+assert.equal(profit(playerShop), 4500);
+assert.equal(playerShop.won, false);
+assert(trade(playerShop, 0, 0));
+assert(trade(playerShop, 1, 0));
+assert.equal(playerShop.won, true);
+assert.equal(playerShop.cash, 26200);
+assert.equal(playerShop.sales, 3);
+assert.equal(trade({ ...fresh(), cash: 1 }, 0, 2), false);
+assert(cars.some((t) => t.turns > 0));
+assert(cars.some((t) => t.turn));
+console.log("Trading and turning tests passed");

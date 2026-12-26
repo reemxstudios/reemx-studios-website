@@ -1,3 +1,4 @@
+import { market, inventory } from "./market.js";
 import {
   buildCity,
   moveTraffic,
@@ -91,10 +92,11 @@ export function step(s, keys, dt, cars = []) {
     const dx = wrap(x - other.x),
       dz = wrap(z - other.z);
     if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
-    const u = other.axis ? dz : dx,
-      v = other.axis ? dx : dz;
-    const ca = Math.abs(other.axis ? Math.sin(yaw) : Math.cos(yaw));
-    const sa = Math.abs(other.axis ? Math.cos(yaw) : Math.sin(yaw));
+    const angle = other.yaw ?? (other.axis ? Math.PI / 2 : 0);
+    const u = dx * Math.cos(angle) - dz * Math.sin(angle),
+      v = dx * Math.sin(angle) + dz * Math.cos(angle);
+    const ca = Math.abs(Math.cos(yaw - angle)),
+      sa = Math.abs(Math.sin(yaw - angle));
     if (Math.abs(u) > 2.2 + 2.3 * ca + sa || Math.abs(v) > 1 + 2.3 * sa + ca)
       continue;
     if (
@@ -131,11 +133,15 @@ export function buildDrive({ renderer, scene, car, lamps }) {
   const sky = new T.Mesh(
     new T.SphereGeometry(300, 40, 24),
     new T.ShaderMaterial({
+      uniforms: { day: { value: 1 }, phase: { value: 0 } },
       side: T.BackSide,
       depthWrite: false,
       vertexShader:
         "varying vec3 d; void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: `varying vec3 d;void main(){vec3 v=normalize(d);vec3 c=mix(vec3(1.,.51,.3),vec3(.09,.18,.42),smoothstep(.0,.42,v.y));float sun=pow(max(0.,dot(v,normalize(vec3(1.,.13,-.23)))),1500.);gl_FragColor=vec4(c+sun*vec3(4.,2.,.5),1.);
+      fragmentShader: `uniform float day;uniform float phase;varying vec3 d;void main(){vec3 v=normalize(d);vec3 c=mix(vec3(1.,.51,.3),vec3(.09,.18,.42),smoothstep(.0,.42,v.y));float sun=pow(max(0.,dot(v,normalize(vec3(1.,.13,-.23)))),1500.);vec3 noon=mix(vec3(.73,.85,1.),vec3(.045,.23,.6),smoothstep(.0,.75,v.y));
+ c=mix(c,noon,smoothstep(.55,1.,day));float disc=pow(max(0.,dot(v,normalize(vec3(cos(phase),sin(phase),-.35)))),2000.);
+ vec3 night=mix(vec3(.04,.035,.1),vec3(.004,.006,.022),max(0.,v.y));
+ gl_FragColor=vec4(mix(night,c,day)+disc*vec3(3.,2.,1.),1.);
  #include <colorspace_fragment>
  }`,
     }),
@@ -143,7 +149,17 @@ export function buildDrive({ renderer, scene, car, lamps }) {
   world.add(sky);
   const sun = new T.DirectionalLight(0xffdbc6, 2.6);
   sun.position.set(60, 45, -30);
-  world.add(sun, new T.HemisphereLight(0xffefff, 0x705c69, 1.25));
+  const fill = new T.HemisphereLight(0xffefff, 0x705c69, 1.25);
+  const headlight = new T.SpotLight(0xfff1d7, 0, 43, 0.52, 0.58, 1.35);
+  world.add(sun, fill, headlight, headlight.target);
+  const dusk = new T.Color(0xef9c70),
+    noon = new T.Color(0xc7e1fd),
+    night = new T.Color(0x10162f);
+  let hour = 15;
+  $("timeOfDay").onclick = () => {
+    hour = hour >= 6 && hour < 18 ? 22 : 10;
+    dirty = true;
+  };
   const city = buildCity(world);
   let clock = 0;
   // Lightweight driving materials keep the full clear-coat shaders for inspection.
@@ -201,6 +217,8 @@ export function buildDrive({ renderer, scene, car, lamps }) {
         new T.Quaternion().setFromAxisAngle(wheel.up, angle),
       );
   }
+  const collection = inventory(car);
+  const shop = market(collection.select, clear);
   const keys = new Set(),
     buttons = document.querySelectorAll("[data-pedal]");
   let s,
@@ -223,6 +241,7 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     Space: "brake",
   };
   function key(e) {
+    if (shop.paused) return;
     if (e.type === "keydown" && !e.repeat) {
       if (e.code === "KeyC") switchView();
       if (/^Digit[123]$/.test(e.code)) switchView(Number(e.code.at(-1)) - 1);
@@ -331,6 +350,11 @@ export function buildDrive({ renderer, scene, car, lamps }) {
   const spin = new T.Quaternion();
   function tick(now) {
     const elapsed = Math.max(0, (now - last) / 1000);
+    if (shop.paused) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     let dt = Math.min(0.2, elapsed);
     last = now;
     if (elapsed > 0.06 && ++slow >= 4 && quality > 0.5) {
@@ -346,6 +370,40 @@ export function buildDrive({ renderer, scene, car, lamps }) {
       step(s, keys, stepTime, city.fleet);
       dt -= stepTime;
     }
+    hour = (hour + Math.min(elapsed, 1) / 10) % 24;
+    const phase = ((hour - 6) * Math.PI) / 12;
+    const day = T.MathUtils.smoothstep(Math.sin(phase), -0.22, 0.38);
+    sky.material.uniforms.day.value = day;
+    sky.material.uniforms.phase.value = phase;
+    sun.position.set(
+      60 * Math.cos(phase),
+      Math.max(3, 60 * Math.sin(phase)),
+      -21,
+    );
+    sun.intensity = day * 2.45;
+    fill.intensity = 0.36 + 1.05 * day;
+    world.fog.color
+      .copy(dusk)
+      .lerp(noon, day ** 3)
+      .lerp(night, 1 - day);
+    headlight.intensity = (1 - day) * 125;
+    headlight.position.set(
+      s.x + 2.3 * Math.cos(s.yaw),
+      0.78,
+      s.z - 2.3 * Math.sin(s.yaw),
+    );
+    headlight.target.position.set(
+      s.x + 15 * Math.cos(s.yaw),
+      0,
+      s.z - 15 * Math.sin(s.yaw),
+    );
+    $("timeOfDay").textContent =
+      (day > 0.5 ? "☀ " : "☾ ") +
+      String(Math.floor(hour)).padStart(2, "0") +
+      ":" +
+      String(Math.floor((hour % 1) * 60)).padStart(2, "0");
+    shop.tick(s);
+    collection.animate(s);
     car.position.set(s.x, 0, s.z);
     car.rotation.order = "YXZ";
     car.rotation.y = s.yaw;
@@ -425,9 +483,10 @@ export function buildDrive({ renderer, scene, car, lamps }) {
       cam.near = 0.12;
       // Only clip the foreground when a building obstructs the orbit.
       for (let t = 0.1; t < 0.88; t += 0.08) {
-        const px = T.MathUtils.lerp(cam.position.x,s.x,t);
-        const pz = T.MathUtils.lerp(cam.position.z,s.z,t);
-        if (!road(px,pz)) cam.near = Math.min(distance - 2.6, distance*t+0.5);
+        const px = T.MathUtils.lerp(cam.position.x, s.x, t);
+        const pz = T.MathUtils.lerp(cam.position.z, s.z, t);
+        if (!road(px, pz))
+          cam.near = Math.min(distance - 2.6, distance * t + 0.5);
       }
     } else {
       cam.near = 0.045;
@@ -491,7 +550,7 @@ export function buildDrive({ renderer, scene, car, lamps }) {
       quality,
     ].join("/");
     if (dirty || stamp !== previous) {
-      city.draw(s, clock);
+      city.draw(s, clock, day);
       radar($("map"), s, city.fleet);
       renderer.render(world, cam);
       if (view === 1) cabin(s, aspect, now, dirty || s.v === 0);
@@ -518,6 +577,7 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     view = 0;
     ride.dataset.view = "chase";
     $("viewRide").textContent = "Cockpit";
+    shop.choose();
     motor = audio;
     reset();
     previous = null;
@@ -530,6 +590,8 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     frame = requestAnimationFrame(tick);
   }
   function end() {
+    shop.close();
+    collection.select(-1);
     cancelAnimationFrame(frame);
     removeEventListener("keydown", key);
     removeEventListener("keyup", key);

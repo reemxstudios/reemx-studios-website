@@ -211,7 +211,7 @@ $("turn").onclick = () => {
 };
 addEventListener("keydown", (e) => {
   if (driving) {
-    if (e.key === "Escape") park();
+    if (e.key === "Escape" && !$("trading").open) park();
     return;
   }
   if (e.key === "Escape" && tab >= 0) location.hash = "games";

@@ -850,3 +850,105 @@ input {
     padding: 8px 6px;
   }
 }
+#business {
+  position: absolute;
+  left: 3%;
+  top: calc(4% + 54px);
+  background: #080c16dc;
+  padding: 10px;
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+#business #trade,
+#business #timeOfDay {
+  font-size: 13px;
+  padding: 6px 10px;
+  margin-bottom: 4px;
+}
+#business #trade,
+#offers button[data-id],
+#offers #resume {
+  background: #ffc952;
+  color: #15120f;
+  border: none;
+  font-weight: 700;
+}
+#direction {
+  display: inline-block;
+  color: #ffc952;
+  font-size: 17px;
+}
+#destination {
+  color: #ffdc89;
+}
+#trading {
+  width: min(480px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  text-shadow: none;
+  background: #12141c;
+  border-color: #ffffff44;
+  color: white;
+  padding: 24px;
+  touch-action: pan-y;
+}
+#trading::backdrop {
+  background: #03050bbd;
+}
+#offers small,
+.balance {
+  color: #ffd277;
+}
+#offers h2 {
+  margin: 8px 0;
+  font-size: 30px;
+}
+#offers p,
+.listing div {
+  font-size: 13px;
+  color: #c1c6d3;
+  margin: 10px 0;
+  line-height: 1.45;
+}
+.listing {
+  padding: 14px 0 4px;
+  border-top: 1px solid #ffffff24;
+}
+.listing button {
+  float: right;
+  font-size: 13px;
+}
+.listing div {
+  clear: both;
+  padding-top: 5px;
+}
+#offers button:disabled {
+  opacity: 0.45;
+}
+.actions {
+  display: flex;
+  justify-content: space-between;
+}
+@media (max-width: 1150px) {
+  #business {
+    top: calc(4% + 105px);
+    font-size: 11px;
+    padding: 7px;
+    line-height: 1.35;
+  }
+  #business #trade,
+  #business #timeOfDay {
+    font-size: 11px;
+    padding: 6px;
+  }
+}
+@media (max-height: 550px) {
+  #business {
+    top: calc(4% + 93px);
+  }
+  #business #direction {
+    font-size: 12px;
+  }
+}

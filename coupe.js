@@ -50,6 +50,20 @@ export async function create(canvas) {
       m.emissiveIntensity = 0;
     }
   });
+  // Remove the sample's 30-degree display pose before measuring tire contact.
+  if (!files["./models/car.glb"]) {
+    model.updateMatrixWorld(true);
+    for (const name of ["WheelFrontL", "WheelFrontR"]) {
+      const wheel = model.getObjectByName(name);
+      if (!wheel) continue;
+      const up = new T.Vector3(0, 1, 0).applyQuaternion(
+        wheel.parent.getWorldQuaternion(new T.Quaternion()).invert(),
+      );
+      wheel.quaternion.premultiply(
+        new T.Quaternion().setFromAxisAngle(up, Math.PI / 6),
+      );
+    }
+  }
   const bounds = new T.Box3().setFromObject(model, true),
     size = bounds.getSize(new T.Vector3());
   if (!Number.isFinite(size.length()) || !size.length())
@@ -120,13 +134,28 @@ export async function create(canvas) {
   }
   block(scene, accent, 0, 0.16, -4.94, 50, 0.048, 0.05);
   const floor = new Reflector(new T.PlaneGeometry(70, 70), {
-    color: 0x353641,
-    textureWidth: canvas.clientWidth < 800 ? 256 : 512,
-    textureHeight: canvas.clientWidth < 800 ? 192 : 384,
-    clipBias: 0.001,
+    color: 0x3e3f47,
+    textureWidth: canvas.clientWidth < 800 ? 512 : 896,
+    textureHeight: canvas.clientWidth < 800 ? 512 : 512,
+    clipBias: 0,
   });
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -0.028;
+  floor.position.y = -0.003;
+  // A symmetric overscan frustum keeps the off-center product shot inside
+  // the mirror texture even when the main camera uses a view offset.
+  const reflect = floor.onBeforeRender;
+  const mirrorView = new T.PerspectiveCamera();
+  floor.onBeforeRender = function (r, scene, cam) {
+    mirrorView.copy(cam);
+    mirrorView.clearViewOffset();
+    mirrorView.fov =
+      2 *
+      T.MathUtils.radToDeg(
+        Math.atan(Math.tan((cam.fov * Math.PI) / 360) * 1.14),
+      );
+    mirrorView.updateProjectionMatrix();
+    reflect.call(this, r, scene, mirrorView);
+  };
   scene.add(floor);
   const polish = mesh(
     scene,
@@ -138,7 +167,7 @@ export async function create(canvas) {
       depthWrite: false,
     }),
     0,
-    -0.025,
+    -0.0025,
     0,
   );
   polish.rotation.x = -Math.PI / 2;
@@ -146,14 +175,14 @@ export async function create(canvas) {
   const grid = new T.GridHelper(48, 32, 0x404043, 0x404043);
   grid.material.transparent = true;
   grid.material.opacity = 0.32;
-  grid.position.y = -0.023;
+  grid.position.y = -0.002;
   scene.add(grid);
   const circle = mesh(
     scene,
     new T.RingGeometry(2.79, 2.805, 180),
     accent,
     0,
-    -0.016,
+    -0.0015,
     0,
   );
   circle.rotation.x = -Math.PI / 2;
@@ -175,7 +204,7 @@ export async function create(canvas) {
       depthWrite: false,
     }),
     0,
-    -0.007,
+    -0.001,
     0,
   ).rotation.x = -Math.PI / 2;
   function lighting(day) {
