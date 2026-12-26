@@ -1,0 +1,43 @@
+@import '@fontsource-variable/inter';
+*{box-sizing:border-box}
+html{background:#060607;color:white;font:500 16px 'Inter Variable',sans-serif;scroll-behavior:smooth}
+body,h1,h2,h3{margin:0}
+a,button{color:inherit;text-decoration:none;cursor:pointer}
+button{font:inherit;background:none;border:0}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between}
+header{position:absolute;z-index:2;width:100%;padding:1vw 3.5%;background:linear-gradient(#000a,transparent);isolation:auto}
+header img{display:block;width:clamp(135px,16vw,280px);mix-blend-mode:screen}
+header{mix-blend-mode:screen}
+nav{gap:3vw;font-size:clamp(14px,1.25vw,24px)}
+.outline,.pill{display:inline-block;border-radius:50px;padding:.72em 1.45em;border:1px solid #fffd;transition:.2s}
+a:hover,button:hover{color:#ff4854}
+.outline:hover,.pill:hover{background:white;color:black}
+.hero{position:relative;display:flex;align-items:center;min-height:max(46vw,550px);padding:5vw 3.6% 0;background:linear-gradient(90deg,#0008,transparent 55%),url('/hero.webp') center/cover}
+canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.hero div{position:relative}
+h1{font-size:7.35vw;line-height:.94;letter-spacing:-.065em;font-weight:810}
+span{color:#ef1027}
+.pill{background:#cd0019;border:none;font-size:clamp(16px,1.45vw,30px);margin-top:2vw;font-weight:650}
+#motion,form button{position:absolute;bottom:22px;right:3%;border:1px solid #fff8;border-radius:50%;background:#0008;width:42px;height:42px}
+#games,#studio,footer{margin:0 3%;border-top:1px solid #ffffff50;padding:1.6vw 0 4vw}
+h2{font-size:clamp(26px,2.45vw,60px);letter-spacing:-.045em;font-weight:580}
+article{position:relative;margin-top:1.3vw;background:linear-gradient(90deg,#000b,transparent 68%),url('/car.webp') center/cover;padding:5vw 4vw;border-radius:15px;border:1px solid #fff3}
+h3{font-size:5vw;letter-spacing:-.055em;line-height:.97;margin:.35em 0 .55em}
+small{font-size:12px;letter-spacing:.16em;font-weight:700}
+aside{position:absolute;right:16px;bottom:14px;font-size:12px;background:#0009;padding:5px}
+#studio{display:grid;grid-template-columns:1fr 2fr;padding:5vw 0}
+p{margin:0 0 1em;line-height:1.55;color:#ccc}
+#studio p{font-size:clamp(20px,2vw,48px)}
+p a{text-decoration:underline;color:white}
+dialog{width:min(90%,540px);background:#111115;color:white;border:1px solid #444;border-radius:18px;padding:42px 30px 24px}
+dialog::backdrop{background:#000c}
+dialog h2{margin:22px 0}
+form button{top:15px;font-size:24px}
+@media(max-width:740px){
+nav .outline{display:none}nav{gap:20px}header{padding:12px 4%}
+.hero{min-height:680px;background:linear-gradient(transparent 38%,#060607 77%),url('/hero.webp') 86% top/auto 500px no-repeat;align-items:end;padding:0 5% 38px}
+h1{font-size:min(14vw,72px)}.pill{margin-top:22px}
+#games,#studio,footer{padding:25px 0;margin:0 5%}
+article{margin-top:20px;padding:210px 20px 24px;background:linear-gradient(transparent 30%,#101014 62%),url('/car.webp') 87% top/auto 265px no-repeat}
+h3{font-size:40px}#studio{display:block}p{margin-top:18px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
