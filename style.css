@@ -803,3 +803,50 @@ input {
     right: 106px;
   }
 }
+#map {
+  position: absolute;
+  left: auto;
+  top: calc(4% + 86px);
+  right: 3%;
+  width: clamp(80px, 10vw, 128px);
+  height: auto;
+  border-radius: 50%;
+  border: 2px solid #fffa;
+  box-shadow: 0 4px 16px #0006;
+  pointer-events: none;
+}
+@media (max-width: 1150px) {
+  #speed {
+    top: calc(4% + 56px);
+    left: 3%;
+    transform: none;
+  }
+}
+@media (max-width: 800px) {
+  #map {
+    top: calc(4% + 122px);
+  }
+  #tools {
+    gap: 4px;
+  }
+  #ride #tools button {
+    padding: 9px 8px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 550px) {
+  #map {
+    width: 62px;
+    top: 30%;
+  }
+  #timing {
+    top: 16%;
+    font-size: 11px;
+  }
+}
+@media (max-width: 360px) {
+  #ride #tools button {
+    font-size: 11px;
+    padding: 8px 6px;
+  }
+}

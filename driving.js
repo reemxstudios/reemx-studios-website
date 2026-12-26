@@ -1,82 +1,133 @@
+import {
+  buildCity,
+  moveTraffic,
+  garage,
+  road,
+  radar,
+  wrap,
+  block,
+} from "./city.js";
 import { cockpit } from "./cockpit.js";
 import * as T from "three";
 const $ = (id) => document.getElementById(id);
 const clamp = T.MathUtils.clamp;
-// Two 120 m straights joined by 34 m radius hairpins.
-const radiusAt = (x, z) => Math.hypot(x - clamp(x, -60, 60), z + 34);
 // Bicycle model in metres. Limit lateral acceleration and ease steering back to center.
 const axleSpacing = 2.99;
-export function step(s, keys, dt) {
+export function step(s, keys, dt, cars = []) {
   const gas = keys.has("up"),
     reverse = keys.has("down"),
     stop = keys.has("brake");
   const speed = Math.abs(s.v),
     pedal = Number(gas) - Number(reverse);
   const desired = Number(keys.has("left")) - Number(keys.has("right"));
-  const maxSteer = Math.atan((axleSpacing * 10.6) / (speed * speed + 45));
-  const command = desired * maxSteer;
-  const rate =
-    desired === 0 ? 8 : Math.sign(command) !== Math.sign(s.steer) ? 7 : 4.6;
-  s.steer = T.MathUtils.damp(s.steer, command, rate, dt);
+  // A tap changes lanes. Holding the control progressively engages turn assist.
+  s.held = desired ? (s.direction === desired ? s.held : 0) + dt : 0;
+  s.direction = desired;
+  const assist = clamp((s.held - 0.085) / 0.16, 0, 1);
+  const maxSteer = Math.min(
+    0.56,
+    Math.atan((axleSpacing * 15.2) / (speed * speed + 18)),
+  );
+  s.steer = T.MathUtils.damp(s.steer, desired * maxSteer, desired ? 9 : 15, dt);
   if (Math.abs(s.steer) < 0.0001) s.steer = 0;
   const braking = stop || (gas && reverse) || pedal * s.v < 0;
-  const drag = 0.52 + 0.0038 * speed * speed;
-  const drive = gas ? 7.1 / (1 + 0.016 * speed) : 4.3;
-  if (braking || !pedal) {
-    s.v = Math.sign(s.v) * Math.max(0, speed - dt * (braking ? 10.8 : drag));
-  } else s.v = clamp(s.v + pedal * dt * (drive - drag), -7, 34);
+  const drag = 0.48 + 0.0045 * speed * speed;
+  const drive = gas ? 6.6 / (1 + 0.017 * speed) : 4;
+  let a = braking ? -13 : pedal ? drive - drag : -drag;
+  if (assist)
+    a = Math.min(a, clamp((10 - speed) * 4, -16, 4) + (1 - assist) * 18);
+  const sign = Math.sign(s.v) || pedal;
+  const ahead = (d) =>
+    road(s.x + sign * Math.cos(s.yaw) * d, s.z - sign * Math.sin(s.yaw) * d);
+  // Reduce the approach speed before a junction so a steering input at
+  // the crosswalk has enough road left for a full 90 degree turn.
+  const alongX = Math.abs(Math.cos(s.yaw)) > Math.SQRT1_2;
+  const approach =
+    -wrap(alongX ? s.x : s.z, block) *
+    Math.sign(alongX ? Math.cos(s.yaw) : -Math.sin(s.yaw));
+  const limit = Math.sqrt(14 ** 2 + 19 * Math.max(0, approach - 14));
+  const entering = approach > -5 && s.v > limit;
+  if (entering) a = Math.min(a, -10);
+  const guard = speed > 6 && !ahead(2.1 + (speed * speed) / 29);
+  if (guard) a = Math.min(a, -15);
+  s.v = sign * clamp(speed + a * dt, 0, sign < 0 ? 7 : 29);
   const distance = s.v * dt;
   const curvature = Math.tan(s.steer) / axleSpacing;
   const beta = Math.atan(1.49 * curvature);
   const yawRate = clamp(
     s.v * curvature * Math.cos(beta),
-    -11 / (speed + 0.1),
-    11 / (speed + 0.1),
+    -16 / (speed + 0.1),
+    16 / (speed + 0.1),
   );
-  s.rate = T.MathUtils.damp(s.rate || 0, yawRate, 12, dt);
+  s.rate = T.MathUtils.damp(s.rate || 0, yawRate, 18, dt);
   if (Math.abs(s.v) < 0.05) s.rate = 0;
-  const yaw = s.yaw + s.rate * dt;
+  let yaw = s.yaw + s.rate * dt;
   const heading = (yaw + s.yaw) / 2 + beta;
-  const x = s.x + Math.cos(heading) * distance,
+  let x = s.x + Math.cos(heading) * distance,
     z = s.z - Math.sin(heading) * distance;
-  // Check both ends of the car so the nose cannot turn through barriers.
-  function clear(offset) {
-    const px = x + offset * Math.cos(yaw),
-      pz = z - offset * Math.sin(yaw);
-    return (
-      (px >= -48.7 && px <= -11.3 && Math.abs(pz) < 14.3) ||
-      Math.abs(radiusAt(px, pz) - 34) < 6.8
-    );
+  const clear = (x, z, yaw) => {
+    const a = Math.cos(yaw) * 1.24,
+      b = Math.sin(yaw) * 1.24;
+    return road(x + a, z - b) && road(x - a, z + b) && road(x, z);
+  };
+  s.hit = Math.max(0, s.hit - dt);
+  s.assist = entering || guard || (assist > 0.3 && speed > 10);
+  if (!clear(x, z, yaw)) {
+    // Keep tangential motion on a glancing impact.
+    const slideX = clear(x, s.z, yaw),
+      slideZ = clear(s.x, z, yaw);
+    if (slideX && Math.abs(Math.cos(heading)) > 0.44) z = s.z;
+    else if (slideZ && Math.abs(Math.sin(heading)) > 0.44) x = s.x;
+    else {
+      x = s.x;
+      z = s.z;
+      yaw = s.yaw;
+      s.v = s.rate = 0;
+      s.hit = 1;
+    }
+    s.v *= Math.exp(-dt * 4);
   }
-  if (!clear(-1.19) || !clear(0) || !clear(1.19)) {
+  for (const other of cars) {
+    const dx = wrap(x - other.x),
+      dz = wrap(z - other.z);
+    if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
+    const u = other.axis ? dz : dx,
+      v = other.axis ? dx : dz;
+    const ca = Math.abs(other.axis ? Math.sin(yaw) : Math.cos(yaw));
+    const sa = Math.abs(other.axis ? Math.cos(yaw) : Math.sin(yaw));
+    if (Math.abs(u) > 2.2 + 2.3 * ca + sa || Math.abs(v) > 1 + 2.3 * sa + ca)
+      continue;
+    if (
+      Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) > 2.3 + 2.2 * ca + sa ||
+      Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) > 1 + 2.2 * sa + ca
+    )
+      continue;
+    if (
+      dx * dx + dz * dz >=
+      wrap(s.x - other.x) ** 2 + wrap(s.z - other.z) ** 2
+    )
+      continue;
+    x = s.x;
+    z = s.z;
+    yaw = s.yaw;
     s.v = s.rate = 0;
     s.hit = 1;
-    s.braking = true;
-    if (s.gate) s.time += dt;
-    return;
+    break;
   }
-  s.hit = Math.max(0, s.hit - dt);
-  if (s.x < 0 && x >= 0 && Math.abs(z) < 8) {
-    if (s.gate === 4) {
-      s.last = s.time;
-      s.best = Math.min(s.best, s.time);
-      s.laps++;
-    }
-    s.gate = 1;
-    s.time = 0;
-  }
-  if (s.gate === 1 && x > 60 && s.z >= -34 && z < -34) s.gate = 2;
-  if (s.gate === 2 && z < -60 && s.x >= 0 && x < 0) s.gate = 3;
-  if (s.gate === 3 && x < -60 && s.z <= -34 && z > -34) s.gate = 4;
-  if (s.gate) s.time += dt;
-  Object.assign(s, { x, z, yaw, spin: s.spin + distance / 0.41, braking });
+  Object.assign(s, {
+    x,
+    z,
+    yaw,
+    spin: s.spin + distance / 0.41,
+    braking: a < -2 || braking,
+  });
 }
 export function buildDrive({ renderer, scene, car, lamps }) {
   const world = new T.Scene(),
     cam = new T.PerspectiveCamera(58, 1, 5.3, 390);
   world.environment = scene.environment;
   world.background = new T.Color(0xffc8ad);
-  world.fog = new T.FogExp2(0xffc4aa, 0.007);
+  world.fog = new T.FogExp2(0xffc4aa, 0.011);
   const sky = new T.Mesh(
     new T.SphereGeometry(300, 40, 24),
     new T.ShaderMaterial({
@@ -93,172 +144,8 @@ export function buildDrive({ renderer, scene, car, lamps }) {
   const sun = new T.DirectionalLight(0xffdbc6, 2.6);
   sun.position.set(60, 45, -30);
   world.add(sun, new T.HemisphereLight(0xffefff, 0x705c69, 1.25));
-  // Batch static geometry to keep draw calls low.
-  const batches = new Map(),
-    dummy = new T.Object3D();
-  function box(color, x, y, z, w, h, d, yaw = 0) {
-    dummy.position.set(x, y, z);
-    dummy.rotation.set(0, yaw, 0);
-    dummy.scale.set(w, h, d);
-    dummy.updateMatrix();
-    if (!batches.has(color)) batches.set(color, []);
-    batches.get(color).push(dummy.matrix.clone());
-  }
-  const red = 0xff1636,
-    white = 0xfff9ee,
-    grey = 0x313540;
-  box(0x656456, 0, -0.22, -34, 600, 0.2, 600);
-  for (let i = 0; i < 130; i++) {
-    const a = i * 2.4,
-      h = 9 + ((i * 37) % 45),
-      r = 133 + (i % 7) * 9;
-    const x = r * Math.cos(a),
-      z = r * Math.sin(a) - 34;
-    box(0x3e4356, x, h / 2, z, 12, h, 13);
-    for (let j = 4; j < h; j += 6) box(0xd3a183, x, j, z, 12.1, 0.42, 13.1);
-  }
-  function strip(r, w, y, color) {
-    const points = [];
-    for (let i = 0; i <= 96; i++) {
-      const a = (Math.PI * i) / 48;
-      for (const rad of [r - w / 2, r + w / 2])
-        points.push(
-          (i <= 48 ? 60 : -60) + rad * Math.sin(a),
-          y,
-          -34 + rad * Math.cos(a),
-        );
-    }
-    points.push(...points.slice(0, 6));
-    const g = new T.BufferGeometry(),
-      indices = [];
-    for (let i = 0; i < points.length / 3 - 2; i += 2)
-      indices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
-    g.setAttribute("position", new T.Float32BufferAttribute(points, 3));
-    g.setIndex(indices);
-    world.add(
-      new T.Mesh(g, new T.MeshBasicMaterial({ color, side: T.DoubleSide })),
-    );
-  }
-  strip(34, 17, -0.035, 0x292c35);
-  for (const r of [26.6, 41.4]) strip(r, 0.18, -0.023, white);
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 48; i++) {
-      const a = ((i + 0.5) * Math.PI) / 48;
-      for (const r of [25.7, 42.3])
-        box(
-          i % 4 < 2 ? red : white,
-          side * (60 + r * Math.sin(a)),
-          0.28,
-          -34 + side * r * Math.cos(a),
-          r * 0.067,
-          0.65,
-          0.4,
-          a,
-        );
-      if (i % 4 === 0)
-        box(
-          white,
-          side * (60 + 34 * Math.sin(a)),
-          -0.012,
-          -34 + side * 34 * Math.cos(a),
-          3,
-          0.012,
-          0.14,
-          a,
-        );
-    }
-  }
-  for (let x = -59; x < 60; x += 2) {
-    for (const z of [0, -68]) {
-      if ((x + 59) % 8 === 0) box(white, x, -0.012, z, 3, 0.012, 0.14);
-      if (z === 0 && x > -50 && x < -10) continue;
-      for (const s of [-1, 1])
-        box(
-          x % 4 === 1 || x % 4 === -3 ? red : white,
-          x,
-          0.28,
-          z + s * 8.3,
-          2,
-          0.65,
-          0.4,
-        );
-    }
-  }
-  for (let i = 0; i < 20; i++)
-    for (let j = 0; j < 2; j++)
-      box(
-        (i + j) % 2 ? white : 0x101010,
-        j * 0.8,
-        -0.005,
-        i * 0.8 - 7.6,
-        0.8,
-        0.01,
-        0.8,
-      );
-  // Open-ended showroom, with the same red uprights and strip lighting.
-  box(grey, -30, -0.084, 0, 40, 0.14, 32);
-  box(0x20212a, -30, 7, 0, 40, 0.24, 32);
-  for (const s of [-1, 1]) {
-    box(0x151720, -30, 3.5, s * 16, 40, 7, 0.25);
-    for (let x = -49; x < -10; x += 5) {
-      box(0x404450, x, 3.5, s * 15.7, 0.5, 7, 0.6);
-      box(red, x, 3.5, s * 15.36, 0.12, 6, 0.08);
-      box(white, x, 6.83, s * 7, 0.2, 0.08, 12);
-    }
-    for (const x of [-50, -10]) box(grey, x, 3.5, s * 12, 0.24, 7, 8);
-    for (let i = 0; i < 5; i++)
-      box(white, -46 + i * 8, 0.001, s * 11.6, 0.08, 0.01, 7);
-  }
-  for (let i = 0; i < 4; i++) {
-    const x = [0, 94, 0, -94][i],
-      z = [0, -34, -68, -34][i],
-      a = (i * Math.PI) / 2;
-    for (const s of [-1, 1])
-      box(
-        0x12131a,
-        x + Math.sin(a) * s * 8,
-        3,
-        z + Math.cos(a) * s * 8,
-        0.45,
-        6,
-        0.45,
-        a,
-      );
-    box(0x131521, x, 6, z, 0.7, 1.65, 17, a);
-    box(red, x, 5.15, z, 0.7, 0.1, 17, a);
-    const c = document.createElement("canvas");
-    c.width = 1024;
-    c.height = 100;
-    const pen = c.getContext("2d");
-    pen.fillStyle = "white";
-    pen.font = "bold 74px sans-serif";
-    pen.textAlign = "center";
-    pen.fillText(
-      i ? "‹‹   SECTOR 0" + (i + 1) + "   ‹‹" : "REEMX    /    START",
-      512,
-      76,
-    );
-    const sign = new T.Mesh(
-      new T.PlaneGeometry(13, 1.25),
-      new T.MeshBasicMaterial({
-        map: new T.CanvasTexture(c),
-        transparent: true,
-      }),
-    );
-    sign.position.set(x - 0.38 * Math.cos(a), 6, z + 0.38 * Math.sin(a));
-    sign.rotation.y = a - Math.PI / 2;
-    world.add(sign);
-  }
-  const cube = new T.BoxGeometry();
-  for (const [color, list] of batches) {
-    const mat =
-      color === white || color === red
-        ? new T.MeshBasicMaterial({ color })
-        : new T.MeshStandardMaterial({ color, roughness: 0.83 });
-    const mesh = new T.InstancedMesh(cube, mat, list.length);
-    list.forEach((m, i) => mesh.setMatrixAt(i, m));
-    world.add(mesh);
-  }
+  const city = buildCity(world);
+  let clock = 0;
   // Lightweight driving materials keep the full clear-coat shaders for inspection.
   const drivingMaterials = new Map();
   car.traverse((o) => {
@@ -338,6 +225,7 @@ export function buildDrive({ renderer, scene, car, lamps }) {
   function key(e) {
     if (e.type === "keydown" && !e.repeat) {
       if (e.code === "KeyC") switchView();
+      if (/^Digit[123]$/.test(e.code)) switchView(Number(e.code.at(-1)) - 1);
       if (e.code === "KeyR") center();
     }
     if (!map[e.code]) return;
@@ -356,25 +244,32 @@ export function buildDrive({ renderer, scene, car, lamps }) {
       b.onpointerup =
         () => keys.delete(b.dataset.pedal);
   }
-  function reset(track = false) {
+  function reset(street = false) {
     keys.clear();
     s = {
-      x: track ? -5 : -33,
-      z: 0,
+      x: street ? 18 : -42,
+      z: street ? 3.1 : 42,
       yaw: 0,
       v: 0,
       spin: 0,
       steer: 0,
       hit: 0,
-      time: 0,
-      gate: 0,
-      laps: 0,
-      best: s?.best ?? Infinity,
     };
+    if (street) {
+      for (let x = 18; x < 65; x += 6)
+        if (
+          city.fleet.every(
+            (t) => Math.hypot(wrap(t.x - x), wrap(t.z - 3.1)) > 7,
+          )
+        ) {
+          s.x = x;
+          break;
+        }
+    }
     center();
   }
   $("resetRide").onclick = () => reset();
-  $("toTrack").onclick = () => reset(true);
+  $("toCity").onclick = () => reset(true);
   const cabin = cockpit(renderer, world);
   const ride = $("ride");
   let orbit = 0,
@@ -383,7 +278,6 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     follow = 0,
     lag = 0,
     drag = null,
-    release = 0,
     dirty = true;
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   function center() {
@@ -393,16 +287,21 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     follow = s.yaw;
     lag = 0;
     drag = null;
-    release = 0;
+
     dirty = true;
   }
-  function switchView() {
-    view = (view + 1) % 3;
-    $("viewRide").textContent = ["Cockpit", "Hood", "Chase"][view];
+  function switchView(next = (view + 1) % 3) {
+    view = next;
+    $("viewRide").textContent = ["Cockpit", "Hood", "Orbit"][view];
     ride.dataset.view = ["chase", "cockpit", "hood"][view];
     center();
   }
-  $("viewRide").onclick = switchView;
+  $("viewRide").onclick = () => switchView();
+  $("angleRide").onclick = () => {
+    if (view) switchView(0);
+    orbit = (((Math.round(orbit / (Math.PI / 2)) + 1) % 4) * Math.PI) / 2;
+    dirty = true;
+  };
   ride.onpointerdown = (e) => {
     if (view || drag || e.target.closest("button") || e.button !== 0) return;
     ride.setPointerCapture(e.pointerId);
@@ -418,7 +317,7 @@ export function buildDrive({ renderer, scene, car, lamps }) {
   ride.onlostpointercapture = (e) => {
     if (drag?.id !== e.pointerId) return;
     drag = null;
-    release = performance.now() + 1200;
+
     orbit = Math.atan2(Math.sin(orbit), Math.cos(orbit));
   };
   ride.onwheel = (e) => {
@@ -434,15 +333,17 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     const elapsed = Math.max(0, (now - last) / 1000);
     let dt = Math.min(0.2, elapsed);
     last = now;
-    if (elapsed > 0.06 && s.v && ++slow >= 3 && quality > 0.5) {
+    if (elapsed > 0.06 && ++slow >= 4 && quality > 0.5) {
       quality = Math.max(0.5, quality - 0.25);
       slow = 0;
       renderer.setPixelRatio(quality);
     }
-    if (s.gate) s.time += elapsed - dt;
+
     while (dt > 0) {
       const stepTime = Math.min(dt, 1 / 90);
-      step(s, keys, stepTime);
+      clock += stepTime;
+      moveTraffic(city.fleet, s, clock, stepTime);
+      step(s, keys, stepTime, city.fleet);
       dt -= stepTime;
     }
     car.position.set(s.x, 0, s.z);
@@ -501,10 +402,6 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     // Let the chassis turn into the corner before the camera catches up.
     follow = T.MathUtils.damp(follow, s.yaw, motion.matches ? 18 : 6.2, delta);
     lag = T.MathUtils.damp(lag, Math.abs(s.v) / 34, 3, delta);
-    if (!drag && now > release && Math.abs(s.v) > 1) {
-      orbit = T.MathUtils.damp(orbit, 0, 3.2, delta);
-      pitch = T.MathUtils.damp(pitch, 0.34, 3.2, delta);
-    }
     cam.aspect = aspect;
     cam.fov =
       view === 1
@@ -525,7 +422,13 @@ export function buildDrive({ renderer, scene, car, lamps }) {
       );
       const lead = (1.45 + lag) * Math.max(0, Math.cos(orbit));
       cam.lookAt(s.x + dx * lead, 0.74, s.z + dz * lead);
-      cam.near = Math.max(0.2, distance - 2.9);
+      cam.near = 0.12;
+      // Only clip the foreground when a building obstructs the orbit.
+      for (let t = 0.1; t < 0.88; t += 0.08) {
+        const px = T.MathUtils.lerp(cam.position.x,s.x,t);
+        const pz = T.MathUtils.lerp(cam.position.z,s.z,t);
+        if (!road(px,pz)) cam.near = Math.min(distance - 2.6, distance*t+0.5);
+      }
     } else {
       cam.near = 0.045;
       const offset = view === 1 ? 0.18 : 1.32;
@@ -547,25 +450,28 @@ export function buildDrive({ renderer, scene, car, lamps }) {
     motor?.speed(Math.abs(s.v), keys.has("up") || keys.has("down"));
     $("mph").textContent =
       (s.v < 0 ? "R " : "") + Math.round(Math.abs(s.v) * 3.6);
-    $("sector").textContent = s.hit
-      ? "Barrier · Change direction"
-      : s.gate
-        ? "Lap " +
-          (s.laps + 1) +
-          "  /  " +
-          s.gate +
-          " of 4  ·  " +
-          s.time.toFixed(1) +
-          "s"
-        : s.x < -10
-          ? "Showroom  ·  Drive straight to exit"
-          : "Cross the start line";
-    $("best").textContent = s.last
-      ? "Last " + s.last.toFixed(2) + "s   /   Best " + s.best.toFixed(2) + "s"
-      : "Follow the circuit left";
+
+    const inBay = garage(s.x, s.z) && Math.abs(wrap(s.x + 42)) < 27;
+    const eastWest = Math.abs(wrap(s.z, block)) < Math.abs(wrap(s.x, block));
+    const street = eastWest
+      ? ["Harbor", "Union", "Palm", "Market", "Sunset", "Cedar", "King"][
+          ((Math.round(s.z / block) % 7) + 7) % 7
+        ] + " St"
+      : (((Math.round(s.x / block) % 7) + 7) % 7) + 1 + " Avenue";
+    $("sector").textContent = inBay ? "ReemX Showroom" : street;
+    $("best").textContent = s.hit
+      ? "Blocked · Change direction"
+      : s.assist
+        ? "Turn assist · Slowing"
+        : inBay
+          ? "Exit, then turn left or right"
+          : garage(s.x, s.z)
+            ? "Turn onto the avenue"
+            : "Free drive";
     for (const b of buttons)
       b.classList.toggle("pressed", keys.has(b.dataset.pedal));
     const stamp = [
+      Math.floor(clock * (s.v ? 24 : 12)),
       s.x,
       s.z,
       car.rotation.x.toFixed(4),
@@ -585,6 +491,8 @@ export function buildDrive({ renderer, scene, car, lamps }) {
       quality,
     ].join("/");
     if (dirty || stamp !== previous) {
+      city.draw(s, clock);
+      radar($("map"), s, city.fleet);
       renderer.render(world, cam);
       if (view === 1) cabin(s, aspect, now, dirty || s.v === 0);
       dirty = false;

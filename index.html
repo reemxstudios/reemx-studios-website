@@ -70,9 +70,16 @@
           <div id="tools">
             <button id="park">← Park</button
             ><button id="resetRide">Reset</button
-            ><button id="toTrack">Track</button
+            ><button id="toCity">City</button
+            ><button id="angleRide">Angle</button
             ><button id="viewRide">Cockpit</button>
           </div>
+          <canvas
+            id="map"
+            width="240"
+            height="240"
+            aria-label="Nearby streets and traffic"
+          ></canvas>
           <div id="timing">
             <strong id="sector"></strong>
             <div id="best"></div>
@@ -90,8 +97,8 @@
             </div>
           </div>
           <div id="hint">
-            WASD or arrows · Space brake · C camera · Drag to orbit · R center ·
-            Esc park
+            WASD or arrows · Space brake · 1 Orbit · 2 Cockpit · 3 Hood · Drag
+            to orbit · R center · Esc park
           </div>
         </div>
         <div id="progress" role="status">Loading car…</div>
